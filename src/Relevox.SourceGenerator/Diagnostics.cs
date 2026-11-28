@@ -89,7 +89,13 @@ internal static class Diagnostics
         isEnabledByDefault: true,
         customTags: CompilationEnd,
         helpLinkUri: Help("rvx0003"),
-        description: "The generated mediator is ordinary C# in this assembly, so it can only call handlers this assembly can see. Make the handler public, or add InternalsVisibleTo for this assembly.");
+        description: "The generated mediator is ordinary C# in this assembly, so it can only call handlers this assembly can see. A private handler, or one nested in a private type, cannot be called whatever InternalsVisibleTo says; make it internal or public. An internal one in another project needs InternalsVisibleTo for this assembly.");
+
+    /// <summary>
+    /// The property on <see cref="Inaccessible"/> that tells the code fix what would let generated code call the
+    /// handler. Absent when the fix has nothing to offer.
+    /// </summary>
+    public const string ReachProperty = "Reach";
 
     public static readonly DiagnosticDescriptor GenericHandler = new(
         id: "RVX0004",

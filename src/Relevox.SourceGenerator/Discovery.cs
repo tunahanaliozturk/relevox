@@ -232,10 +232,10 @@ internal static partial class Discovery
                     return;
                 }
 
-                string reason = fromSource
-                    ? "is not accessible from the rest of this assembly"
-                    : $"is internal to '{symbol.ContainingAssembly?.Name}'";
-                skipped.Add(Skip(Diagnostics.Inaccessible.Id, location, Display(symbol), reason));
+                (string reason, string? reach) = Unreachable(
+                    [(symbol, null), (message, "handles"), .. response is null ? [] : new[] { (response, (string?)"returns") }, .. exception is null ? [] : new[] { (exception, (string?)"handles") }],
+                    compilation);
+                skipped.Add(Skip(Diagnostics.Inaccessible.Id, location, Display(symbol), reason) with { Reach = reach });
                 return;
             }
 
@@ -660,6 +660,166 @@ internal static partial class Discovery
         return type is IArrayTypeSymbol array
             ? IsAccessible(array.ElementType, compilation)
             : compilation.IsSymbolAccessibleWithin(type, compilation.Assembly);
+    }
+
+    /// <summary>
+    /// Why generated code in this compilation cannot name a handler, and what would let it.
+    /// </summary>
+    /// <param name="named">The handler first, then each type it names, with the verb that relates it to the handler.</param>
+    /// <param name="compilation">The compilation the generated code is part of.</param>
+    /// <remarks>
+    /// <para>
+    /// Every type in reach of each named type is checked: the type, the types it is nested in and its type
+    /// arguments. A private, protected or file-local one is named before one that is internal to another assembly,
+    /// because <c>InternalsVisibleTo</c> cannot help it. Among equals, the handler comes first, and in each type's
+    /// chain the outermost type, since making an inner one internal changes nothing while its container is private.
+    /// </para>
+    /// <para>
+    /// The second value is for the code fix, one line per change: <c>internal</c>, an assembly and a metadata name
+    /// for a named type to make internal; <c>access</c>, an assembly and a metadata name for a type whose assembly
+    /// has to give this assembly <c>InternalsVisibleTo</c>, which the fix writes beside that type when the assembly
+    /// has no <c>AssemblyInfo.cs</c>. It is null when that would not be enough: a type it is nested in, or a type
+    /// argument, is private, or one is file-local. Changing those is a decision about code the handler only uses.
+    /// </para>
+    /// </remarks>
+    private static (string Reason, string? Reach) Unreachable((ITypeSymbol Type, string? Verb)[] named, Compilation compilation)
+    {
+        string? reason = null;
+        bool blocked = false;
+        bool fixable = true;
+        SortedSet<string> reach = new(System.StringComparer.Ordinal);
+
+        foreach ((ITypeSymbol root, string? verb) in named)
+        {
+            foreach ((INamedTypeSymbol type, Relation relation) in Chain(root, Relation.Self))
+            {
+                bool here = SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, compilation.Assembly);
+                string assembly = type.ContainingAssembly?.Name ?? string.Empty;
+                string where = here ? string.Empty : $" in '{assembly}'";
+                bool hidden;
+                string phrase;
+                if (type.IsFileLocal)
+                {
+                    (hidden, phrase) = (true, "file-local");
+                    fixable = false;
+                }
+                else if (type.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
+                {
+                    (hidden, phrase) = (true, Keyword(type.DeclaredAccessibility) + where);
+                    if (relation != Relation.Self || type.ContainingType is null)
+                    {
+                        fixable = false;
+                    }
+
+                    string name = MetadataName(type.OriginalDefinition);
+                    reach.Add($"internal\t{assembly}\t{name}");
+                    if (!here && type.ContainingAssembly?.GivesAccessTo(compilation.Assembly) != true)
+                    {
+                        reach.Add($"access\t{assembly}\t{name}");
+                    }
+                }
+                else if (type.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal
+                    && !here
+                    && type.ContainingAssembly?.GivesAccessTo(compilation.Assembly) != true)
+                {
+                    (hidden, phrase) = (false, $"internal to '{assembly}'");
+                    reach.Add($"access\t{assembly}\t{MetadataName(type.OriginalDefinition)}");
+                }
+                else
+                {
+                    continue;
+                }
+
+                if (reason is null || (hidden && !blocked))
+                {
+                    string said = relation switch
+                    {
+                        Relation.Self => $"is {phrase}",
+                        Relation.Container => $"is nested in '{Display(type)}', which is {phrase}",
+                        _ => $"uses '{Display(type)}', which is {phrase}",
+                    };
+                    reason = verb is null ? said : $"{verb} '{Display(root)}', which {said}";
+                    blocked = hidden;
+                }
+            }
+        }
+
+        return (reason ?? "is not accessible from the rest of this assembly", fixable && reach.Count > 0 ? string.Join("\n", reach) : null);
+
+        static string Keyword(Accessibility accessibility) => accessibility switch
+        {
+            Accessibility.Private => "private",
+            Accessibility.Protected => "protected",
+            _ => "private protected",
+        };
+    }
+
+    /// <summary>A type, the types it is nested in, outermost first, and its type arguments, with how each relates to it.</summary>
+    private static IEnumerable<(INamedTypeSymbol Type, Relation Relation)> Chain(ITypeSymbol type, Relation relation)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            foreach ((INamedTypeSymbol, Relation) found in Chain(array.ElementType, Relation.Argument))
+            {
+                yield return found;
+            }
+
+            yield break;
+        }
+
+        if (type is not INamedTypeSymbol named)
+        {
+            yield break;
+        }
+
+        List<INamedTypeSymbol> containers = [];
+        for (INamedTypeSymbol? current = named.ContainingType; current is not null; current = current.ContainingType)
+        {
+            containers.Insert(0, current);
+        }
+
+        foreach (INamedTypeSymbol container in containers)
+        {
+            yield return (container, relation == Relation.Self ? Relation.Container : relation);
+        }
+
+        yield return (named, relation);
+
+        foreach (INamedTypeSymbol current in containers.Append(named))
+        {
+            foreach (ITypeSymbol argument in current.TypeArguments)
+            {
+                foreach ((INamedTypeSymbol, Relation) found in Chain(argument, Relation.Argument))
+                {
+                    yield return found;
+                }
+            }
+        }
+    }
+
+    /// <summary>The name <c>GetTypeByMetadataName</c> finds the type by, such as <c>Shop.GetThing+Handler</c>.</summary>
+    private static string MetadataName(INamedTypeSymbol type)
+    {
+        if (type.ContainingType is { } container)
+        {
+            return MetadataName(container) + "+" + type.MetadataName;
+        }
+
+        // From each namespace's Name, as in TelemetryName: ToDisplayString would escape a keyword with @.
+        string name = type.MetadataName;
+        for (INamespaceSymbol? space = type.ContainingNamespace; space is { IsGlobalNamespace: false }; space = space.ContainingNamespace)
+        {
+            name = space.Name + "." + name;
+        }
+
+        return name;
+    }
+
+    private enum Relation
+    {
+        Self,
+        Container,
+        Argument,
     }
 
     /// <summary>Whether the type still has type parameters to fill in, its own or an enclosing type's.</summary>

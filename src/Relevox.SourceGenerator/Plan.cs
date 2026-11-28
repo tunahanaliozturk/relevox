@@ -45,7 +45,7 @@ internal sealed record NotificationTarget(string HandlerType, string HandledSynt
 internal sealed record NotificationEntry(MessageShape Notification, EquatableArray<NotificationTarget> Targets);
 
 /// <summary>A diagnostic, reduced to values so it can sit in a cached model.</summary>
-internal sealed record DiagnosticEntry(string Rule, EquatableArray<string> Arguments, LocationModel? Location);
+internal sealed record DiagnosticEntry(string Rule, EquatableArray<string> Arguments, LocationModel? Location, string? Reach = null);
 
 /// <summary>Everything the emitter needs, decided.</summary>
 /// <param name="Namespace">Where the generated mediator lives, named after the assembly.</param>
@@ -313,7 +313,7 @@ internal static class Planner
             .OrderBy(static skipped => skipped.Rule, StringComparer.Ordinal)
             .ThenBy(static skipped => string.Join("|", skipped.Arguments), StringComparer.Ordinal))
         {
-            diagnostics.Add(new DiagnosticEntry(skipped.Rule, skipped.Arguments, skipped.Location));
+            diagnostics.Add(new DiagnosticEntry(skipped.Rule, skipped.Arguments, skipped.Location, skipped.Reach));
         }
 
         return new EmitPlan(
