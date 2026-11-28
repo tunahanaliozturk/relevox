@@ -123,8 +123,10 @@ the message is a notification: implement `INotification` and `INotificationHandl
 **Handler cannot be called from generated code.** Error.
 
 The generated mediator is ordinary C# compiled into the project that calls `AddRelevox`, so it can only call
-handlers that project can see. The message says why this one cannot: the handler, or a type it handles, is
-`internal` to another project, or `private`, or nested in a `private` type. A handler whose type, or whose
+handlers that project can see. The message says why this one cannot: the handler, or a request, response or
+exception type it handles, is `private`, nested in a `private` type, or `internal` to another project, which it
+names. A handler in another project is reported at the `AddRelevox` call of the project that cannot reach it;
+one in the same project is reported at the handler. A handler whose type, or whose
 request or response type, is marked `[Obsolete]` as an error is reported here too, because calling it would
 not compile. So is a handler written as a `struct`: handlers are created by the container and held as
 objects, so they have to be classes.
@@ -132,6 +134,20 @@ objects, so they have to be classes.
 **Fix:** make the handler a `class` if it is a `struct`. Otherwise make it `public`, or give the project that calls `AddRelevox` access with
 `[assembly: InternalsVisibleTo("YourApp")]` in the project that declares the handler. That reaches `internal`
 types only: a `private` handler, such as one nested in the class of its use case, has to become `internal` first.
+
+The code fix **Make the handler reachable** does both: it makes a `private` or `protected` handler, request or
+response `internal`, and adds `[assembly: InternalsVisibleTo("YourApp")]` to the declaring project when that
+project does not give it yet. The attribute goes into the project's `AssemblyInfo.cs`, or at the top of the
+handler's file when there is none. The declaring project can be another project of the solution, as long as the
+calling project references it. *Fix all* makes one change per project however many handlers need it, and it runs
+from the command line too:
+
+```bash
+dotnet format analyzers YourSolution.slnx --diagnostics RVX0003
+```
+
+There is no fix when `internal` and `InternalsVisibleTo` would not be enough, such as a handler nested in a
+`private` type, and none for a handler from a package or in a file a tool writes.
 
 ## RVX0004
 
