@@ -193,7 +193,12 @@ The first build tells you what MediatR would only have told you at run time:
 - [RVX0003](diagnostics.md#rvx0003): a handler the application cannot see, usually `internal` in a library,
   or `private` and nested in the class of its use case. MediatR's scan registered it through reflection.
   `InternalsVisibleTo` reaches an `internal` handler, not a `private` one, which has to become `internal` or
-  `public`.
+  `public`. A handler in a library is reported at the application's `AddRelevox` call, where the code fix makes
+  it `internal` and gives the application `InternalsVisibleTo` in the library. For a whole solution:
+
+  ```bash
+  dotnet format analyzers YourSolution.slnx --diagnostics RVX0003
+  ```
 - [RVX0004](diagnostics.md#rvx0004): a generic handler the build cannot close, usually one whose type parameter
   has no constraint.
 - [RVX0005](diagnostics.md#rvx0005): a library that references `Relevox` instead of `Relevox.Contracts`.
