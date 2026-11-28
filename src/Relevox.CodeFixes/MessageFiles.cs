@@ -234,7 +234,7 @@ internal static class MessageFiles
             (await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false))?.DescendantNodes().OfType<UsingDirectiveSyntax>().Count() ?? 0;
     }
 
-    private static string? NewLine(SourceText text)
+    public static string? NewLine(SourceText text)
     {
         foreach (TextLine line in text.Lines)
         {
