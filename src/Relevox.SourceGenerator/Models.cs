@@ -147,10 +147,15 @@ internal sealed record MessageModel(
 /// <param name="Rule">The diagnostic to report.</param>
 /// <param name="Arguments">The message arguments.</param>
 /// <param name="Location">Where it is declared, when it is in source.</param>
+/// <param name="Reach">
+/// For RVX0003, what would let generated code call the handler, as the code fix reads it; null when changing
+/// the handler and its types to <c>internal</c> and granting <c>InternalsVisibleTo</c> would not be enough.
+/// </param>
 internal sealed record SkippedModel(
     string Rule,
     EquatableArray<string> Arguments,
-    LocationModel? Location);
+    LocationModel? Location,
+    string? Reach = null);
 
 /// <summary>
 /// An open generic registration, such as a <c>LoggingPreProcessor&lt;T&gt;</c> that applies to every request.

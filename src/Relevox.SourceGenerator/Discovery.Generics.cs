@@ -351,8 +351,7 @@ internal static partial class Discovery
 
             if (!IsAccessible(definition, _compilation))
             {
-                bool here = SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, _compilation.Assembly);
-                return (Diagnostics.Inaccessible.Id, here ? "is not accessible from the rest of this assembly" : $"is internal to '{definition.ContainingAssembly?.Name}'");
+                return (Diagnostics.Inaccessible.Id, Unreachable([(definition, null)], _compilation).Reason);
             }
 
             INamedTypeSymbol[] contracts = [.. HandlerContracts(definition)];

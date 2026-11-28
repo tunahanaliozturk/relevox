@@ -86,13 +86,13 @@ public sealed class RelevoxAnalyzer : DiagnosticAnalyzer
                 OperationKind.Invocation);
 
             ConcurrentBag<DiscoveryModel> parts = [];
-            int callsAddRelevox = 0;
+            ConcurrentBag<Location> calls = [];
             start.RegisterSyntaxNodeAction(
                 call =>
                 {
                     if (RelevoxGenerator.IsAddRelevoxCall(call.Node))
                     {
-                        Interlocked.Exchange(ref callsAddRelevox, 1);
+                        calls.Add(call.Node.GetLocation());
                     }
                 },
                 Microsoft.CodeAnalysis.CSharp.SyntaxKind.InvocationExpression);
@@ -116,7 +116,14 @@ public sealed class RelevoxAnalyzer : DiagnosticAnalyzer
                     Discovery.Merge([.. parts, references, closings]),
                     mediatorCoversReferences: Discovery.MediatorCoversReferences(end.Compilation, end.CancellationToken),
                     ownOpenProcessors: parts.Any(static part => part.Open.Length > 0),
-                    callsAddRelevox: Volatile.Read(ref callsAddRelevox) == 1);
+                    callsAddRelevox: !calls.IsEmpty);
+
+                // A handler in another project has no location here. RVX0003 about one goes on this project's first
+                // AddRelevox call, the code that cannot reach it, so the build names a file and the fix can attach.
+                Location? registration = calls
+                    .OrderBy(static call => call.SourceTree?.FilePath, StringComparer.Ordinal)
+                    .ThenBy(static call => call.SourceSpan.Start)
+                    .FirstOrDefault();
 
                 Dictionary<string, INamedTypeSymbol>? leftOut = null;
                 foreach (DiagnosticEntry entry in plan.Diagnostics)
@@ -153,7 +160,12 @@ public sealed class RelevoxAnalyzer : DiagnosticAnalyzer
 
                     end.ReportDiagnostic(Diagnostic.Create(
                         Diagnostics.Descriptor(entry.Rule),
-                        InSource(entry.Location, end.Compilation),
+                        entry.Location is null && entry.Rule == Diagnostics.Inaccessible.Id && registration is not null
+                            ? registration
+                            : InSource(entry.Location, end.Compilation),
+                        entry.Reach is null
+                            ? ImmutableDictionary<string, string?>.Empty
+                            : ImmutableDictionary<string, string?>.Empty.Add(Diagnostics.ReachProperty, entry.Reach),
                         [.. entry.Arguments]));
                 }
             });
