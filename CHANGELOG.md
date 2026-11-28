@@ -8,6 +8,12 @@ All notable changes to this project are written down here. The format follows
 
 ### Added
 
+- RVX0003 has a code fix, **Make the handler reachable from 'App'**, for a handler in another project of the
+  solution: it makes a private or protected handler, request or response `internal` and adds
+  `InternalsVisibleTo` for the calling project to the declaring one, in its `AssemblyInfo.cs` or beside the
+  handler, never in a new file ([ADR 0031](docs/adr/0031-rvx0003-across-projects.md), #189). With its fix-all,
+  `dotnet format analyzers --diagnostics RVX0003` makes every such handler reachable from the command line. A
+  handler nested in a private type, a file-local type and a handler from a package get no fix.
 - `relevox-feature --response none` writes a request implementing `IRequest` with a `Task`-returning
   `IRequestHandler<TRequest>` handler and a test. `--app-dir` and `--tests-dir` set the application and test
   folders (default `<app>` and `<app>.Tests`), so solutions under `src/` and `tests/` work. The smoke script now
@@ -41,7 +47,26 @@ All notable changes to this project are written down here. The format follows
 
 ### Changed
 
-- RVX0017 moves Mediator names in documentation `cref`s, so a project that builds its documentation with warnings\n  as errors still builds after the fix (#183). A `cref` is moved as a whole, by ADR 0024's table\n  (`ICommandHandler{TCommand}` becomes `IRequestHandler{TCommand, Unit}`), and only when the result resolves into\n  Relevox; inside a handler or message that is moved, it moves with the type, and one through an alias of\n  `Mediator` keeps the alias. One with no Relevox counterpart, one that would name a type of your own, and one\n  that does not parse are left for the compiler.\n- A third migration trial is written up: a modular monolith on MediatR 12.4.1 with handlers in seven projects and\n  three mediators, moved with the command-line fix; its tests pass before and after\n  ([docs/migration-trial.md](docs/migration-trial.md), #176). The MediatR guide now covers several projects calling\n  `AddMediatR`, references that come through another project, the scan's assembly list not being kept, private\n  nested handlers and RVX0003, and handler classes registered by hand keeping their own lifetime.\n- The migration guide has a section for solutions that use central package management: the\n  `Directory.Packages.props` and `Directory.Build.props` changes, that the code fix does not edit MSBuild files,\n  and a search for what is left (#60).\n- RVX0007 and its code fix move `MediatR` names in documentation `cref`s, in `<see>`, `<seealso>`, `<exception>`
+- RVX0003 for a handler in another project is reported at the project's first `AddRelevox` call, where it had
+  no location, and names the handler and its project (#189). It says what is true of the handler and of the
+  request, response and exception types it handles: private, nested in a private type, or internal. It used to
+  say "is internal to" for all of them, which sent people to `InternalsVisibleTo` for handlers it cannot help
+  (#188). Its id and severity do not change.
+- RVX0017 moves Mediator names in documentation `cref`s, so a project that builds its documentation with warnings
+  as errors still builds after the fix (#183). A `cref` is moved as a whole, by ADR 0024's table
+  (`ICommandHandler{TCommand}` becomes `IRequestHandler{TCommand, Unit}`), and only when the result resolves into
+  Relevox; inside a handler or message that is moved, it moves with the type, and one through an alias of
+  `Mediator` keeps the alias. One with no Relevox counterpart, one that would name a type of your own, and one
+  that does not parse are left for the compiler.
+- A third migration trial is written up: a modular monolith on MediatR 12.4.1 with handlers in seven projects and
+  three mediators, moved with the command-line fix; its tests pass before and after
+  ([docs/migration-trial.md](docs/migration-trial.md), #176). The MediatR guide now covers several projects calling
+  `AddMediatR`, references that come through another project, the scan's assembly list not being kept, private
+  nested handlers and RVX0003, and handler classes registered by hand keeping their own lifetime.
+- The migration guide has a section for solutions that use central package management: the
+  `Directory.Packages.props` and `Directory.Build.props` changes, that the code fix does not edit MSBuild files,
+  and a search for what is left (#60).
+- RVX0007 and its code fix move `MediatR` names in documentation `cref`s, in `<see>`, `<seealso>`, `<exception>`
   and `<inheritdoc>` alike, so a build with documentation generation and warnings as errors no longer breaks on
   them after the migration (#61). A `cref` whose counterpart is not a Relevox type or member, such as
   `MediatR.Mediator`, is left for the compiler's CS1574.
@@ -69,7 +94,13 @@ All notable changes to this project are written down here. The format follows
 
 ### Fixed
 
-- RVX0007 no longer reports or moves a documentation `cref` that does not parse. It moved the part that parsed and\n  left the compiler's CS1584 on a `cref` the fix had touched (#192).\n- Every RVX rule's help link points at its page on the documentation site,\n  `https://tunahanaliozturk.github.io/relevox/rules/rvxNNNN.html`, instead of `docs/diagnostics.md` on GitHub.\n  Links in earlier versions keep working. A test checks that every rule has a section, so a new rule cannot ship\n  with a dead link (#178).\n- ADR 0004 said singleton behaviours were resolved once and held. They are resolved on every send, as in MediatR,
+- RVX0007 no longer reports or moves a documentation `cref` that does not parse. It moved the part that parsed and
+  left the compiler's CS1584 on a `cref` the fix had touched (#192).
+- Every RVX rule's help link points at its page on the documentation site,
+  `https://tunahanaliozturk.github.io/relevox/rules/rvxNNNN.html`, instead of `docs/diagnostics.md` on GitHub.
+  Links in earlier versions keep working. A test checks that every rule has a section, so a new rule cannot ship
+  with a dead link (#178).
+- ADR 0004 said singleton behaviours were resolved once and held. They are resolved on every send, as in MediatR,
   and that stays: for all-singleton behaviours the container returns one cached array, so holding them would save
   a lookup of about 8 ns and no bytes. The ADR now says so.
 
