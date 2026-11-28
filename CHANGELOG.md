@@ -13,7 +13,8 @@ All notable changes to this project are written down here. The format follows
   `InternalsVisibleTo` for the calling project to the declaring one, in its `AssemblyInfo.cs` or beside the
   handler, never in a new file ([ADR 0031](docs/adr/0031-rvx0003-across-projects.md), #189). With its fix-all,
   `dotnet format analyzers --diagnostics RVX0003` makes every such handler reachable from the command line. A
-  handler nested in a private type, a file-local type and a handler from a package get no fix.
+  generic handler is fixed too, by changing its open definition. A handler nested in a private type, a file-local
+  type and a handler from a package get no fix.
 - `relevox-feature --response none` writes a request implementing `IRequest` with a `Task`-returning
   `IRequestHandler<TRequest>` handler and a test. `--app-dir` and `--tests-dir` set the application and test
   folders (default `<app>` and `<app>.Tests`), so solutions under `src/` and `tests/` work. The smoke script now
@@ -51,7 +52,8 @@ All notable changes to this project are written down here. The format follows
   no location, and names the handler and its project (#189). It says what is true of the handler and of the
   request, response and exception types it handles: private, nested in a private type, or internal. It used to
   say "is internal to" for all of them, which sent people to `InternalsVisibleTo` for handlers it cannot help
-  (#188). Its id and severity do not change.
+  (#188). A handler in the project itself gets the specific reason too, where it said "is not accessible from the
+  rest of this assembly". Its id and severity do not change.
 - RVX0017 moves Mediator names in documentation `cref`s, so a project that builds its documentation with warnings
   as errors still builds after the fix (#183). A `cref` is moved as a whole, by ADR 0024's table
   (`ICommandHandler{TCommand}` becomes `IRequestHandler{TCommand, Unit}`), and only when the result resolves into

@@ -194,7 +194,9 @@ The first build tells you what MediatR would only have told you at run time:
   or `private` and nested in the class of its use case. MediatR's scan registered it through reflection.
   `InternalsVisibleTo` reaches an `internal` handler, not a `private` one, which has to become `internal` or
   `public`. A handler in a library is reported at the application's `AddRelevox` call, where the code fix makes
-  it `internal` and gives the application `InternalsVisibleTo` in the library. For a whole solution:
+  it `internal` and gives the application `InternalsVisibleTo` in the library. It has no fix when that is not
+  enough, such as a handler nested in a `private` class or a file-local one, or when the handler comes from a
+  package; the message says which type is in the way. For a whole solution:
 
   ```bash
   dotnet format analyzers YourSolution.slnx --diagnostics RVX0003
