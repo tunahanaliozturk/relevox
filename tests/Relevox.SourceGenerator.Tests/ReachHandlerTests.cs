@@ -192,7 +192,129 @@ public sealed class ReachHandlerTests
             "'Lib.Handler' returns 'Lib.Answer', which is internal to 'Lib', so",
             true
         },
+        {
+            Nested("protected"),
+            "'Lib.Holder.Handler' is protected in 'Lib', so",
+            true
+        },
+        {
+            Nested("protected internal"),
+            "'Lib.Holder.Handler' is protected internal in 'Lib', so",
+            true
+        },
+        {
+            Nested("private protected"),
+            "'Lib.Holder.Handler' is private protected in 'Lib', so",
+            true
+        },
+        {
+            // No modifier on a nested type is private.
+            Nested(string.Empty),
+            "'Lib.Holder.Handler' is private in 'Lib', so",
+            true
+        },
+        {
+            Declined("private sealed class Oops : System.Exception;"),
+            "'Lib.Holder.Declined' handles 'Lib.Holder.Oops', which is private in 'Lib', so",
+            true
+        },
+        {
+            Declined("private static class Inner { public sealed class Oops : System.Exception; }", "Inner.Oops"),
+            "'Lib.Holder.Declined' handles 'Lib.Holder.Inner.Oops', which is nested in 'Lib.Holder.Inner', which is private in 'Lib', so",
+            false
+        },
+        {
+            Declined("internal sealed class Oops : System.Exception;"),
+            "'Lib.Holder.Declined' handles 'Lib.Holder.Oops', which is internal to 'Lib', so",
+            true
+        },
+        {
+            """
+            public sealed record Query : IRequest<int>;
+            internal static class Outer
+            {
+                public sealed class Handler : IRequestHandler<Query, int>
+                {
+                    public Task<int> Handle(Query request, CancellationToken cancellationToken) => Task.FromResult(1);
+                }
+            }
+            """,
+            "'Lib.Outer.Handler' is nested in 'Lib.Outer', which is internal to 'Lib', so",
+            true
+        },
+        {
+            """
+            public sealed record Query : IRequest<int>;
+            file sealed class Handler : IRequestHandler<Query, int>
+            {
+                public Task<int> Handle(Query request, CancellationToken cancellationToken) => Task.FromResult(1);
+            }
+            """,
+            "'Lib.Handler' is file-local in 'Lib', so",
+            false
+        },
+        {
+            GenericHandler,
+            "'Lib.Handler<T>' is internal to 'Lib', so",
+            true
+        },
+        {
+            // A private type argument cannot be fixed by changing the handler.
+            """
+            public sealed record Ask<T> : IRequest<int>;
+            public static class Holder
+            {
+                private sealed record Secret;
+                public sealed class Handler : IRequestHandler<Ask<Secret>, int>
+                {
+                    Task<int> IRequestHandler<Ask<Secret>, int>.Handle(Ask<Secret> request, CancellationToken cancellationToken) => Task.FromResult(1);
+                }
+            }
+            """,
+            "'Lib.Holder.Handler' handles 'Lib.Ask<Lib.Holder.Secret>', which uses 'Lib.Holder.Secret', which is private in 'Lib', so",
+            false
+        },
     };
+
+    private const string GenericHandler = """
+        public interface IThing;
+        public sealed class Thing : IThing;
+        public sealed record Ask<T> : IRequest<int> where T : IThing;
+        internal sealed class Handler<T> : IRequestHandler<Ask<T>, int> where T : IThing
+        {
+            public Task<int> Handle(Ask<T> request, CancellationToken cancellationToken) => Task.FromResult(1);
+        }
+        """;
+
+    // A handler nested in a public class, with the given modifiers.
+    private static string Nested(string modifiers) => $$"""
+        public class Holder
+        {
+            public sealed record Query : IRequest<int>;
+            {{modifiers}} sealed class Handler : IRequestHandler<Query, int>
+            {
+                public Task<int> Handle(Query request, CancellationToken cancellationToken) => Task.FromResult(1);
+            }
+        }
+        """;
+
+    // An exception handler for a request that has its own handler, handling the exception type declared as given.
+    private static string Declined(string exception, string name = "Oops") => $$"""
+        public sealed record Pay : IRequest<string>;
+        public sealed class PayHandler : IRequestHandler<Pay, string>
+        {
+            public Task<string> Handle(Pay request, CancellationToken cancellationToken) => Task.FromResult("paid");
+        }
+
+        public static class Holder
+        {
+            {{exception}}
+            public sealed class Declined : Relevox.Pipeline.IRequestExceptionHandler<Pay, string, {{name}}>
+            {
+                Task Relevox.Pipeline.IRequestExceptionHandler<Pay, string, {{name}}>.Handle(Pay request, {{name}} exception, Relevox.Pipeline.RequestExceptionHandlerState<string> state, CancellationToken cancellationToken) => Task.CompletedTask;
+            }
+        }
+        """;
 
     [Theory]
     [MemberData(nameof(Shapes))]
@@ -299,20 +421,168 @@ public sealed class ReachHandlerTests
         await ShouldBuildClean(solution);
     }
 
-    [Fact]
-    public async Task An_existing_InternalsVisibleTo_is_not_repeated()
+    [Theory]
+    [InlineData("[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]\n")]
+    [InlineData("using System.Runtime.CompilerServices;\n\n[assembly: InternalsVisibleToAttribute(\"App\")]\n")]
+    public async Task An_existing_InternalsVisibleTo_is_not_repeated(string friends)
     {
         Solution solution = Build(("Lib", [
             ("Queries/GetThing.cs", Usings + PrivateHandler),
-            ("Friends.cs", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]\n"),
+            ("Friends.cs", friends),
         ]));
 
         solution = await Apply((await Fixes(solution)).ShouldHaveSingleItem());
 
-        (await Text(solution, "Lib", "Queries/GetThing.cs")).ShouldContain("internal sealed class Handler");
+        (await Text(solution, "Lib", "Queries/GetThing.cs")).ShouldBe(Usings + PrivateHandler.Replace("private sealed class", "internal sealed class", StringComparison.Ordinal));
         solution.Projects.Single(static project => project.Name == "Lib").Documents.Select(static document => document.Name).ShouldBe(["GetThing.cs", "Friends.cs"], ignoreOrder: true);
-        (await Text(solution, "Lib", "Friends.cs")).ShouldBe("[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]\n");
+        (await Text(solution, "Lib", "Friends.cs")).ShouldBe(friends);
         await ShouldBuildClean(solution);
+    }
+
+    // Each shape the fix can make reachable, declared in a library project of the solution.
+    public static TheoryData<string> Fixable => new()
+    {
+        Nested("protected"),
+        Nested("protected internal"),
+        Nested("private protected"),
+        Nested(string.Empty),
+        Declined("private sealed class Oops : System.Exception;"),
+        Declined("internal sealed class Oops : System.Exception;"),
+        """
+        public sealed record Query : IRequest<int>;
+        internal static class Outer
+        {
+            public sealed class Handler : IRequestHandler<Query, int>
+            {
+                public Task<int> Handle(Query request, CancellationToken cancellationToken) => Task.FromResult(1);
+            }
+        }
+        """,
+        GenericHandler,
+    };
+
+    [Theory]
+    [MemberData(nameof(Fixable))]
+    public async Task The_fix_makes_each_fixable_shape_build(string library)
+    {
+        Solution solution = Build(("Lib", [("Lib.cs", Usings + library)]));
+
+        solution = await Apply((await Fixes(solution)).ShouldHaveSingleItem());
+
+        await ShouldBuildClean(solution);
+    }
+
+    [Theory]
+    [InlineData("""
+        public sealed record Query : IRequest<int>;
+        file sealed class Handler : IRequestHandler<Query, int>
+        {
+            public Task<int> Handle(Query request, CancellationToken cancellationToken) => Task.FromResult(1);
+        }
+        """)]
+    [InlineData("""
+        public sealed record Ask<T> : IRequest<int>;
+        public static class Holder
+        {
+            private sealed record Secret;
+            public sealed class Handler : IRequestHandler<Ask<Secret>, int>
+            {
+                Task<int> IRequestHandler<Ask<Secret>, int>.Handle(Ask<Secret> request, CancellationToken cancellationToken) => Task.FromResult(1);
+            }
+        }
+        """)]
+    public async Task No_fix_when_internal_and_InternalsVisibleTo_are_not_enough(string library)
+    {
+        Solution solution = Build(("Lib", [("Lib.cs", Usings + library)]));
+
+        (await Diagnostics(solution)).ShouldHaveSingleItem().Id.ShouldBe("RVX0003");
+        (await Fixes(solution)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_leading_define_stays_first_in_the_file()
+    {
+        // #define has to come before any code, and the file has no usings for the attribute to follow.
+        Solution solution = Build(("Lib", [
+            ("Queries/GetThing.cs", Usings + PrivateHandler),
+            ("AssemblyInfo.cs", "// Kept by hand.\n#define TRACING\n\nnamespace Lib;\n\ninternal static class Marker;\n"),
+        ]));
+
+        solution = await Apply((await Fixes(solution)).ShouldHaveSingleItem());
+
+        (await Text(solution, "Lib", "AssemblyInfo.cs")).ShouldBe(
+            "// Kept by hand.\n#define TRACING\n[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]\n\nnamespace Lib;\n\ninternal static class Marker;\n");
+        await ShouldBuildClean(solution);
+    }
+
+    [Fact]
+    public async Task A_type_of_the_same_name_in_scope_gets_the_attribute_written_in_full()
+    {
+        Solution solution = Build(("Lib", [
+            ("Queries/GetThing.cs", Usings + PrivateHandler),
+            ("Shadow.cs", "public sealed class InternalsVisibleToAttribute(string name) : System.Attribute\n{\n    public string Name { get; } = name;\n}\n"),
+        ]));
+
+        solution = await Apply((await Fixes(solution)).ShouldHaveSingleItem());
+
+        (await Text(solution, "Lib", "Queries/GetThing.cs")).ShouldBe(
+            Usings.Replace("namespace Lib;", "[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"App\")]\n\nnamespace Lib;", StringComparison.Ordinal)
+            + PrivateHandler.Replace("private sealed class", "internal sealed class", StringComparison.Ordinal));
+        await ShouldBuildClean(solution);
+    }
+
+    [Fact]
+    public async Task Every_part_of_a_partial_handler_that_states_its_accessibility_changes()
+    {
+        Solution solution = Build(("Lib", [
+            ("A.cs", Usings + """
+                public static partial class GetThing
+                {
+                    private sealed partial class Handler : IRequestHandler<Query, int>
+                    {
+                        public Task<int> Handle(Query request, CancellationToken cancellationToken) => Task.FromResult(1);
+                    }
+                }
+                """),
+            ("B.cs", Usings + """
+                public static partial class GetThing
+                {
+                    public sealed record Query : IRequest<int>;
+
+                    sealed partial class Handler
+                    {
+                    }
+                }
+                """),
+        ]));
+
+        solution = await Apply((await Fixes(solution)).ShouldHaveSingleItem());
+
+        (await Text(solution, "Lib", "A.cs")).ShouldContain("    internal sealed partial class Handler : IRequestHandler<Query, int>");
+        (await Text(solution, "Lib", "B.cs")).ShouldContain("\n    sealed partial class Handler\n");
+        await ShouldBuildClean(solution);
+    }
+
+    [Fact]
+    public async Task Fix_all_gives_access_to_every_project_that_calls_AddRelevox()
+    {
+        Solution solution = Build(("Lib", [("GetThing.cs", Usings + PrivateHandler)]));
+        Project lib = solution.Projects.Single(static project => project.Name == "Lib");
+        ProjectId second = ProjectId.CreateNewId("Api");
+        solution = solution.AddProject(ProjectInfo.Create(second, VersionStamp.Default, "Api", "Api", LanguageNames.CSharp, filePath: "/repo/Api/Api.csproj")
+                .WithCompilationOptions(Options)
+                .WithParseOptions(Parse)
+                .WithMetadataReferences(GeneratorHarness.References)
+                .WithProjectReferences([new ProjectReference(lib.Id)]))
+            .AddDocument(DocumentId.CreateNewId(second), "Program.cs", SourceText.From(Program), filePath: "/repo/Api/Program.cs");
+
+        solution = await FixAll(solution);
+
+        (await Text(solution, "Lib", "GetThing.cs")).ShouldBe(
+            WithAccess.Replace("[assembly: InternalsVisibleTo(\"App\")]", "[assembly: InternalsVisibleTo(\"Api\")]\n[assembly: InternalsVisibleTo(\"App\")]", StringComparison.Ordinal)
+            + PrivateHandler.Replace("private sealed class", "internal sealed class", StringComparison.Ordinal));
+        await ShouldBuildClean(solution);
+        await ShouldBuildClean(solution, "Api");
     }
 
     [Fact]
@@ -513,9 +783,27 @@ public sealed class ReachHandlerTests
     }
 
     /// <summary>Builds the application with the generator: no errors, and no Relevox rule left to report.</summary>
-    private static async Task ShouldBuildClean(Solution solution)
+    /// <remarks>
+    /// Every document is parsed again from its text first, as the next build reads the saved file, so a change whose
+    /// syntax tree compiles but whose text does not, such as an attribute put above a <c>#define</c>, fails here.
+    /// Every library has to compile too.
+    /// </remarks>
+    private static async Task ShouldBuildClean(Solution solution, string app = "App")
     {
-        Compilation compilation = (await App(solution).GetCompilationAsync())!;
+        foreach (Document document in solution.Projects.SelectMany(static project => project.Documents).ToArray())
+        {
+            solution = solution.WithDocumentText(document.Id, SourceText.From((await document.GetTextAsync()).ToString()));
+        }
+
+        foreach (Project library in solution.Projects.Where(static project => !project.ProjectReferences.Any()))
+        {
+            (await library.GetCompilationAsync())!.GetDiagnostics()
+                .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+                .Select(static diagnostic => diagnostic.ToString())
+                .ShouldBeEmpty();
+        }
+
+        Compilation compilation = (await solution.Projects.Single(project => project.Name == app).GetCompilationAsync())!;
         CSharpGeneratorDriver
             .Create([new RelevoxGenerator().AsSourceGenerator()], parseOptions: Parse)
             .RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
