@@ -139,10 +139,16 @@ internal static partial class Discovery
                 if (Close(definition) is ({ } rule, { } reason)
                     && (definition.Locations.Any(static location => location.IsInSource) || rule == Diagnostics.Inaccessible.Id))
                 {
-                    _parts.Add(Empty with
+                    // RVX0003 about a definition in another project has no location of its own, wherever its source
+                    // is, so the analyzer puts it on this project's AddRelevox call, and it carries what the code fix
+                    // needs, as for a closed handler.
+                    bool inaccessible = rule == Diagnostics.Inaccessible.Id;
+                    bool here = SymbolEqualityComparer.Default.Equals(definition.ContainingAssembly, _compilation.Assembly);
+                    SkippedModel skipped = Skip(rule, inaccessible && !here ? null : ToLocationModel(definition), Display(definition), reason) with
                     {
-                        Skipped = new[] { Skip(rule, ToLocationModel(definition), Display(definition), reason) }.ToEquatableArray(),
-                    });
+                        Reach = inaccessible ? Unreachable([(definition, null)], _compilation).Reach : null,
+                    };
+                    _parts.Add(Empty with { Skipped = new[] { skipped }.ToEquatableArray() });
                 }
             }
 

@@ -698,9 +698,9 @@ internal static partial class Discovery
                 string where = here ? string.Empty : $" in '{assembly}'";
                 bool hidden;
                 string phrase;
-                if (type.IsFileLocal)
+                if (IsFileLocal(type))
                 {
-                    (hidden, phrase) = (true, "file-local");
+                    (hidden, phrase) = (true, "file-local" + where);
                     fixable = false;
                 }
                 else if (type.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
@@ -722,7 +722,7 @@ internal static partial class Discovery
                     && !here
                     && type.ContainingAssembly?.GivesAccessTo(compilation.Assembly) != true)
                 {
-                    (hidden, phrase) = (false, $"internal to '{assembly}'");
+                    (hidden, phrase) = (false, type.DeclaredAccessibility == Accessibility.Internal ? $"internal to '{assembly}'" : $"protected internal in '{assembly}'");
                     reach.Add($"access\t{assembly}\t{MetadataName(type.OriginalDefinition)}");
                 }
                 else
@@ -752,6 +752,14 @@ internal static partial class Discovery
             Accessibility.Protected => "protected",
             _ => "private protected",
         };
+
+        // Read from metadata, a file-local type is internal, under the name the compiler gave it there,
+        // <file>F<checksum>__Name, so IsFileLocal is false and the name is how to tell.
+        static bool IsFileLocal(INamedTypeSymbol type) =>
+            type.IsFileLocal
+            || (type.MetadataName.StartsWith("<", System.StringComparison.Ordinal)
+                && type.MetadataName.IndexOf(">F", System.StringComparison.Ordinal) > 0
+                && type.MetadataName.IndexOf("__", System.StringComparison.Ordinal) > 0);
     }
 
     /// <summary>A type, the types it is nested in, outermost first, and its type arguments, with how each relates to it.</summary>
