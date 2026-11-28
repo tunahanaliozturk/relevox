@@ -260,11 +260,19 @@ public sealed class ReachHandler : CodeFixProvider
         string newLine = MessageFiles.NewLine(text) ?? "\n";
 
         // The short name when the file can already use it, through a using or a global using; otherwise a using is
-        // added when the file has others to sit with, and the name is written in full when it has none.
-        bool inScope = model.LookupNamespacesAndTypes(root.Members.FirstOrDefault()?.SpanStart ?? root.EndOfFileToken.SpanStart, name: "InternalsVisibleToAttribute")
-            .Any(static symbol => symbol.ToDisplayString() == InternalsVisibleTo);
-        bool addUsing = !inScope && root.Usings.Any(static directive => directive.GlobalKeyword.IsKind(SyntaxKind.None));
-        string attribute = inScope || addUsing ? "InternalsVisibleTo" : "System.Runtime.CompilerServices.InternalsVisibleTo";
+        // added when the file has others to sit with, and the name is written in full when it has none. Attribute
+        // lookup tries both InternalsVisibleTo and InternalsVisibleToAttribute, so a type of either name that is
+        // not this one, such as the project's own, means the name is written in full.
+        int position = root.Members.FirstOrDefault()?.SpanStart ?? root.EndOfFileToken.SpanStart;
+        ImmutableArray<ISymbol> found = model.LookupNamespacesAndTypes(position, name: "InternalsVisibleToAttribute");
+        bool free = model.LookupNamespacesAndTypes(position, name: "InternalsVisibleTo").IsEmpty;
+        bool inScope = free && found.Length == 1 && found[0].ToDisplayString() == InternalsVisibleTo;
+        bool addUsing = free && found.IsEmpty && root.Usings.Any(static directive => directive.GlobalKeyword.IsKind(SyntaxKind.None));
+        ImmutableArray<ISymbol> systems = model.LookupNamespacesAndTypes(position, name: "System");
+        bool system = systems.Length == 1 && systems[0] is INamespaceSymbol { ContainingNamespace.IsGlobalNamespace: true };
+        string attribute = inScope || addUsing
+            ? "InternalsVisibleTo"
+            : (system ? string.Empty : "global::") + "System.Runtime.CompilerServices.InternalsVisibleTo";
 
         AttributeListSyntax[] lists =
         [
@@ -273,6 +281,28 @@ public sealed class ReachHandler : CodeFixProvider
         if (root.AttributeLists.Count == 0 && root.Usings.Count > 0)
         {
             lists[0] = lists[0].WithLeadingTrivia(SyntaxFactory.EndOfLine(newLine));
+        }
+        else if (root.AttributeLists.Count == 0 && root.Externs.Count == 0 && root.Members.FirstOrDefault() is { } first)
+        {
+            // With nothing above the code, the attribute would go above its leading trivia, and a #define there
+            // has to stay ahead of any code. So the header and the directives that may not follow code move above
+            // the attribute; a blank line, and an #if or #region with what follows it, stay with the code.
+            SyntaxTriviaList leading = first.GetLeadingTrivia();
+            int take = 0;
+            for (int index = 0; index < leading.Count && Above(leading[index]) is bool above; index++)
+            {
+                if (above)
+                {
+                    take = leading[index].IsDirective || index + 1 == leading.Count || !leading[index + 1].IsKind(SyntaxKind.EndOfLineTrivia) ? index + 1 : index + 2;
+                }
+            }
+
+            if (take > 0)
+            {
+                SyntaxTriviaList rest = SyntaxFactory.TriviaList(leading.Skip(take));
+                lists[0] = lists[0].WithLeadingTrivia(leading.Take(take));
+                root = root.ReplaceNode(first, first.WithLeadingTrivia(rest.Count > 0 ? rest : SyntaxFactory.TriviaList(SyntaxFactory.EndOfLine(newLine))));
+            }
         }
 
         root = root.WithAttributeLists(root.AttributeLists.AddRange(lists));
@@ -283,6 +313,19 @@ public sealed class ReachHandler : CodeFixProvider
 
         return file.WithSyntaxRoot(root).Project.Solution;
     }
+
+    /// <summary>
+    /// For leading trivia of a file's first code: true for a comment or a directive that goes above an attribute
+    /// put there, false for white space, and null for what ends the run, such as <c>#if</c> or <c>#region</c>.
+    /// </summary>
+    private static bool? Above(SyntaxTrivia trivia) => trivia.Kind() switch
+    {
+        SyntaxKind.WhitespaceTrivia or SyntaxKind.EndOfLineTrivia => false,
+        SyntaxKind.SingleLineCommentTrivia or SyntaxKind.MultiLineCommentTrivia => true,
+        SyntaxKind.IfDirectiveTrivia or SyntaxKind.ElifDirectiveTrivia or SyntaxKind.ElseDirectiveTrivia or SyntaxKind.EndIfDirectiveTrivia
+            or SyntaxKind.RegionDirectiveTrivia or SyntaxKind.EndRegionDirectiveTrivia => null,
+        _ => trivia.IsDirective ? true : null,
+    };
 
     /// <summary>Adds <c>using System.Runtime.CompilerServices;</c> where it sorts among the file's usings.</summary>
     private static CompilationUnitSyntax WithUsing(CompilationUnitSyntax root, string newLine)
