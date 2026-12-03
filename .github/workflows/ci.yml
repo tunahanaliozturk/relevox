@@ -99,6 +99,14 @@ jobs:
             dotnet run --project tests/Relevox.MediatRBridge.Tests --configuration Release --no-build --framework "$tfm"
           done
 
+      # Code that earlier releases generated, run against this runtime (ADR 0011). The build above restored each
+      # release in the project file's list from nuget.org and built a small library with that release's generator.
+      - name: Older generator compatibility tests
+        run: |
+          for tfm in net10.0 net11.0; do
+            dotnet run --project tests/Relevox.CompatibilityTests --configuration Release --no-build --framework "$tfm"
+          done
+
       # C# 15 unions as responses, requests and notifications. net11.0 only: unions need .NET 11's IUnion, and the
       # project is the one place compiled as C# 15.
       - name: Union type tests

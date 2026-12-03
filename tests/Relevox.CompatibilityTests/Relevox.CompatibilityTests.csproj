@@ -1,0 +1,76 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <!--
+    The releases whose generated code is run against the runtime built from this repository (ADR 0011). Add each
+    release here once it is on nuget.org (RELEASING.md). Each one is a build of Relevox.CompatibilityTests.Library
+    against that release's package, so its own generator writes the library's mediator.
+  -->
+  <ItemGroup>
+    <RelevoxRelease Include="1.0.1" />
+    <RelevoxRelease Include="1.2.0" />
+    <RelevoxRelease Include="1.5.0" />
+    <RelevoxRelease Include="1.7.0" />
+    <RelevoxRelease Include="1.9.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <!--
+    The runtime under test. The generator is here only for the host's own mediator, which the tests use to show what
+    happens when an application that calls AddRelevox itself also registers the library.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Relevox/Relevox.csproj" />
+    <ProjectReference Include="../../src/Relevox.SourceGenerator/Relevox.SourceGenerator.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <ReleaseLibraryProject>$(MSBuildThisFileDirectory)../Relevox.CompatibilityTests.Library/Relevox.CompatibilityTests.Library.csproj</ReleaseLibraryProject>
+  </PropertyGroup>
+
+  <!--
+    Restores and builds the library once per release, all releases in parallel. The library is not referenced: its
+    package graph names an old Relevox, which must not meet this project's. The two inner builds of this project ask
+    for the same builds and MSBuild runs each once. The restore is a separate call with ExcludeRestorePackageImports
+    set, as `dotnet build` does it, so the build that follows reads the props and targets the restore wrote.
+  -->
+  <Target Name="BuildReleaseLibraries" BeforeTargets="BeforeBuild" Condition="'$(TargetFramework)' != ''">
+    <ItemGroup>
+      <_ReleaseLibrary Include="$(ReleaseLibraryProject)" AdditionalProperties="RelevoxFixtureVersion=%(RelevoxRelease.Identity);Configuration=$(Configuration)" />
+    </ItemGroup>
+
+    <MSBuild Projects="@(_ReleaseLibrary)" Targets="Restore" Properties="ExcludeRestorePackageImports=true" RemoveProperties="TargetFramework;RuntimeIdentifier" BuildInParallel="true" />
+    <MSBuild Projects="@(_ReleaseLibrary)" Targets="Build" RemoveProperties="TargetFramework;RuntimeIdentifier" BuildInParallel="true" />
+  </Target>
+
+  <!-- The test reads the release list and where the builds are from its own assembly, so the list stays above alone. -->
+  <Target Name="ReleaseLibraryMetadata" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>RelevoxRelease</_Parameter1>
+        <_Parameter2>%(RelevoxRelease.Identity)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>ReleaseLibraryOutput</_Parameter1>
+        <_Parameter2>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../Relevox.CompatibilityTests.Library/bin'))</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>ReleaseLibraryConfiguration</_Parameter1>
+        <_Parameter2>$(Configuration)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -1,0 +1,43 @@
+<Project>
+
+  <!--
+    A library that uses Relevox privately, built against a released Relevox package from nuget.org so that the
+    release's own generator, build task and buildTransitive files write its mediator, as they would for a user.
+    Relevox.CompatibilityTests builds it once per version in its RelevoxRelease list and runs it against the runtime
+    built from this repository. It is not in the solution: only that project builds it, with the version set.
+
+    Each version restores and builds into folders of its own, so the versions never share an assets file. These
+    have to be set before the SDK's props read them, hence the explicit imports.
+  -->
+  <PropertyGroup>
+    <RelevoxFixtureVersion Condition="'$(RelevoxFixtureVersion)' == ''">1.9.0</RelevoxFixtureVersion>
+    <BaseIntermediateOutputPath>obj/$(RelevoxFixtureVersion)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/$(RelevoxFixtureVersion)/</BaseOutputPath>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+
+  <PropertyGroup>
+    <!-- net11.0 assets arrived in 1.7.0; an earlier release is a library built for net10.0 only. -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(RelevoxFixtureVersion)', '1.7.0'))">net10.0;net11.0</TargetFrameworks>
+    <!-- RelevoxOptions.Telemetry arrived in 1.2.0. -->
+    <DefineConstants Condition="$([MSBuild]::VersionGreaterThanOrEquals('$(RelevoxFixtureVersion)', '1.2.0'))">$(DefineConstants);RELEVOX_TELEMETRY</DefineConstants>
+    <RootNamespace>Compat.Library</RootNamespace>
+    <!-- The generated mediator is kept on disk, so a failure can be read against the code that release wrote. -->
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <!-- The SDK leaves out only this version's folders; the other versions' generated files must stay out too. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;bin/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      VersionOverride, not a PackageVersion: this is a test input pinned per build, never a dependency of anything
+      the repository ships. Dependabot ignores Relevox for that reason (.github/dependabot.yml).
+    -->
+    <PackageReference Include="Relevox" VersionOverride="$(RelevoxFixtureVersion)" />
+  </ItemGroup>
+
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+
+</Project>
