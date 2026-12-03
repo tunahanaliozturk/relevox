@@ -6,6 +6,19 @@ All notable changes to this project are written down here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-03
+
+The first ten minutes, and the performance work that was planned as 1.8. A missing handler is one code fix away
+(RVX0001), a handler another project cannot reach is another (RVX0003), and `dotnet new relevox-webapi` and
+`relevox-feature` write a project and a feature that build and pass their tests. The documentation is a site,
+https://tunahanaliozturk.github.io/relevox/, with a page per rule that each rule's help link opens. The MediatR
+and Mediator migrations leave less to a person: documentation `cref`s and an options object passed to
+`AddMediatR` are moved, and a third real migration, a modular monolith with three mediators, is written up. A
+mediator resolved per scope no longer grows with the number of handlers
+([ADR 0026](docs/adr/0026-singletons-held-per-container.md)), and the generator does less on each edit. There is
+no 1.8.0: its work is here. The benchmark tables in the README are still those of 1.3.0; the full run on a quiet
+machine is tracked in [#85](https://github.com/tunahanaliozturk/relevox/issues/85).
+
 ### Added
 
 - RVX0003 has a code fix, **Make the handler reachable from 'App'**, for a handler in another project of the

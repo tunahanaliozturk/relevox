@@ -81,6 +81,9 @@ ratios rather than the times. 1.3.0 did not change the dispatch code; its run, o
 numbers wait for the quiet-machine run in [#85](https://github.com/tunahanaliozturk/relevox/issues/85).
 1.6.0 adds the bridge in a package of its own and changes none of the paths below.
 1.7.0 adds a `net11.0` build of each package and the move from Mediator, and changes none of them either.
+1.9.0 holds singleton handlers once per container, so a mediator resolved per scope allocates the same whatever
+the number of handlers; the rows below hold one mediator and are unchanged, and the scope rows are in
+[docs/benchmark-results/2026-11-18-held-handlers.md](docs/benchmark-results/2026-11-18-held-handlers.md).
 With allocations:
 
 | | MediatR 12.5 | Relevox | Relevox as a share of MediatR |
