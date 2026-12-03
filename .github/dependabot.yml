@@ -13,6 +13,9 @@ updates:
       # would fail the licence audit. See ADR 0006.
       - dependency-name: MediatR
         versions: [">= 13.0.0"]
+      # Released Relevox packages are test inputs, each pinned on purpose: tests/Relevox.CompatibilityTests builds a
+      # library against every release in its list (ADR 0011). A new release is added there by hand, not bumped.
+      - dependency-name: Relevox
       # The generator's Roslyn floor: the oldest .NET 10 SDK has to be able to load it. See ADR 0003.
       - dependency-name: Microsoft.CodeAnalysis.CSharp
       - dependency-name: Microsoft.CodeAnalysis.CSharp.Workspaces
