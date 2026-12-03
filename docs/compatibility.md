@@ -15,7 +15,9 @@ declare requests and handlers reference `Relevox.Contracts`. The host's build fi
 project it references, directly or not.
 
 A referenced project that references `Relevox` itself gets its own generated mediator, and its handlers stay
-with it. That is what lets a library use Relevox privately. If such a project has public handlers, the host's
+with it. That is what lets a library use Relevox privately, as long as it keeps that mediator in a container of
+its own: a second `AddRelevox` on a collection that already has a mediator throws, in either order, because only
+one can be `IMediator` ([ADR 0011](adr/0011-internal-api-is-a-contract.md)). If such a project has public handlers, the host's
 build warns with `RVX0005`, because that is usually a project that meant to reference the contracts.
 
 Analyzers flow through project references, so projects below the one that calls `AddRelevox`, such as an API or a
