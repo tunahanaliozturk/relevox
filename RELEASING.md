@@ -74,6 +74,11 @@ NuGet, waits for an approval.
    intended break in the pull request that makes it: pack with `-p:ApiCompatGenerateSuppressionFile=true`, which
    writes `CompatibilitySuppressions.xml` next to the project, and review that file like code. After the major
    is released and the baseline moves to it, delete the file.
+7. In the same pull request, add the release to the compatibility versions: a `RelevoxRelease` line in
+   [`tests/Relevox.CompatibilityTests/Relevox.CompatibilityTests.csproj`](tests/Relevox.CompatibilityTests/Relevox.CompatibilityTests.csproj).
+   From then on CI builds a small library with that release's generator and runs it against every later runtime,
+   which is how the promise of ADR 0011 is tested for behaviour rather than signatures. Package validation alone
+   would pass a runtime that kept every signature and changed what generated code relies on.
 
 ## If something is wrong
 
