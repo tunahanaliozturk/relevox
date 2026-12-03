@@ -6,6 +6,13 @@ All notable changes to this project are written down here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- There is no major version on the calendar. What the roadmap numbered 2.1 to 3.4 ships as 1.10 to 1.19, and a
+  major version is made when a breaking change is accepted
+  ([ADR 0032](docs/adr/0032-majors-follow-accepted-breaks.md), #59). Reading the code after 1.9.0 found almost
+  nothing for a 2.0 to clear.
+
 ## [1.9.0] - 2026-12-03
 
 The first ten minutes, and the performance work that was planned as 1.8. A missing handler is one code fix away

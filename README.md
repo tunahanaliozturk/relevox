@@ -267,6 +267,7 @@ are, and a request with no behaviours skips the pipeline entirely.
 - [29. An options object passed to AddMediatR becomes a lambda](docs/adr/0029-options-object-to-lambda.md)
 - [30. The dotnet new templates](docs/adr/0030-dotnet-new-templates.md)
 - [31. RVX0003 keeps its id for a handler in another project, and gets a location and a fix](docs/adr/0031-rvx0003-across-projects.md)
+- [32. A major version follows an accepted breaking change, not a date](docs/adr/0032-majors-follow-accepted-breaks.md)
 
 ## Roadmap
 
