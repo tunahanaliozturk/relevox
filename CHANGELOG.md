@@ -6,6 +6,14 @@ All notable changes to this project are written down here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Code that earlier releases generated is run against the current runtime in CI: a small library that uses Relevox
+  privately is built with the generators of 1.0.1, 1.2.0, 1.5.0, 1.7.0 and 1.9.0 and exercised against the
+  `Relevox.dll` of this repository, which is what [ADR 0011](docs/adr/0011-internal-api-is-a-contract.md) promises
+  works (#197). Every combination passes. `docs/compatibility.md` now says that such a library keeps its mediator
+  in a container of its own: a second `AddRelevox` on one collection throws, as it always has.
+
 ### Changed
 
 - There is no major version on the calendar. What the roadmap numbered 2.1 to 3.4 ships as 1.10 to 1.19, and a
