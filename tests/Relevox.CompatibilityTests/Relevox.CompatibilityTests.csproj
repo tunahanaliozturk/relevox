@@ -46,7 +46,12 @@
     for the same builds and MSBuild runs each once. The restore is a separate call with ExcludeRestorePackageImports
     set, as `dotnet build` does it, so the build that follows reads the props and targets the restore wrote.
   -->
-  <Target Name="BuildReleaseLibraries" BeforeTargets="BeforeBuild" Condition="'$(TargetFramework)' != ''">
+  <!--
+    SkipReleaseLibraries leaves these builds out. CodeQL sets it: it traces every compiler call, and seven more
+    builds of test inputs added minutes to its job for code it has no reason to analyse. The tests cannot run
+    without the libraries, so nothing that runs them sets it.
+  -->
+  <Target Name="BuildReleaseLibraries" BeforeTargets="BeforeBuild" Condition="'$(TargetFramework)' != '' and '$(SkipReleaseLibraries)' != 'true'">
     <ItemGroup>
       <_ReleaseLibrary Include="$(ReleaseLibraryProject)" AdditionalProperties="RelevoxFixtureVersion=%(RelevoxRelease.Identity);Configuration=$(Configuration)" />
     </ItemGroup>
